@@ -1,4 +1,5 @@
 tell application "Finder"
+	activate
 	if the number of windows is not greater than 0 then
 		display alert "No windows" message "There are no open windows."
 	else
