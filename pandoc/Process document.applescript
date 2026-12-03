@@ -5,7 +5,6 @@ global appName, ottfile, dotmfile, pptxthemefile, outputFormats, output_format_l
 on run
 	-- Set some variables for use later on
 	set ASmethod to false
-	set validFile to false
 	set hasext to false
 	set appName to ""
 	set ext to ""
@@ -38,7 +37,7 @@ on run
 	set outputExt to "html"
 	
 	-- Variables specific to output types.
-	-- For reveal.js, use  "--variable revealjs-url=http://lab.hakim.se/reveal-js" if local reveal.js is lacking.
+	-- For reveal.js, use  "--variable revealjs-url=https://lab.hakim.se/reveal-js" if local reveal.js is lacking.
 	-- Removing ' -V width=\\" & quote & "& quote & "100%\\" ' while bug prevents correct thumbnails
 	set beamerConfig to "+smart --pdf-engine=xelatex -i --slide-level=2 --template=" & quoted form of (myGit & "pandoc-templates/my_beamer.latex")
 	set htmlConfig to "+smart --embed-resources --template=" & quoted form of (myGit & "pandoc-templates/default.html4")
@@ -60,27 +59,39 @@ on run
 	end tell
 	
 	-- Obsidian has to be handled differently
+	-- Method will depend on how the app is set to display the filename.
 	if appName is "Obsidian" then
-		set obclip to the button returned of (display dialog "This file is open with Obsidian. Is the file path already on the clipboard?" with title "Obsidian" buttons {"Yes", "No", "Cancel"} default button 1)
-		tell application "System Events" to tell process "Obsidian"
-			set fileinfo to (get title of front window)
-		end tell
-		set tid to AppleScript's text item delimiters
-		set AppleScript's text item delimiters to "-"
-		set fname to my trim(text item 1 of fileinfo) & ".md"
-		set vault to my trim(text item 2 of fileinfo)
-		set AppleScript's text item delimiters to tid
-		set ext to "md"
+		set obclip to the button returned of (display dialog "This file is open with Obsidian. Is the file path already on the clipboard?" with title "Obsidian" buttons {"Yes", "No", "Cancel"} default button 2)
 		if obclip is "Yes" then
-			set fpath to (obsidianPath & vault & "/" & (the clipboard as string))
+			set fpath to (the clipboard as string)
+			set fname to (do shell script "basename " & quoted form of fpath)
 		else
 			try
+				tell application "System Events" to tell process "Obsidian"
+					set fileinfo to (get title of front window)
+				end tell
+				set tid to AppleScript's text item delimiters
+				set AppleScript's text item delimiters to "-"
+				try
+					set fbasename to my trim(text item 1 of fileinfo)
+					set fname to fbasename & ".md"
+				on error errMsg
+					display alert "xargs error" message errMsg
+					error number -128
+				end try
+				
+				set vault to my trim(text item 2 of fileinfo)
+				set AppleScript's text item delimiters to tid
+				set ext to "md"
 				set fpath to (do shell script "find " & quoted form of (obsidianPath & vault) & " -name " & quoted form of (fname) & " -print")
+				--set fpath to (do shell script "grep -lrF --include='*.md' " & quoted form of (fbasename) & space & quoted form of (obsidianPath & vault))
+				--set fname to (do shell script "basename " & quoted form of fpath)
 			on error errMsg
 				display alert "File not found" message "Couldn't find the file in question."
 				error number -128
 			end try
 		end if
+		set origfname to fname
 	else
 		--Wrapping the whole thing in this tell to keep error messages in the application (not sure this is necessary)
 		tell application appName
@@ -123,9 +134,15 @@ on run
 		if appName = "Sublime Text" then
 			set fname to (do shell script "echo " & quoted form of fname & " | perl -pe 's/(.*)\\ Ñ .*/\\1/'")
 		end if
+		
 		-- Catch slashes in filename.
 		set origfname to fname
-		set fname to do shell script "echo " & quoted form of fname & " | sed 's|/|:|g'"
+		try
+			set fname to do shell script "echo " & quoted form of fname & " | sed 's|/|:|g'"
+		on error errMsg
+			display alert "sed error" message errMsg
+		end try
+		
 		-- We got a file path, now make sure it's a markdown file, based on the file extension, checking if there is one.
 		-- To-do: check against list of valid extensions and let user pick or override the input type.
 		try
@@ -133,22 +150,25 @@ on run
 		on error errMsg number errNum
 			set fname to ""
 			display alert "Error" message errMsg
+			error number -128
 		end try
 	end if
-	
 	-- Now handle all apps again
 	tell application appName
 		set hasext to (length of ext > 0)
-		if ext = "md" or ext = "markdown" then set validFile to true
+		if ext is in {"md", "markdown"} then
+			set validFile to true
+		else
+			set validFile to false
+		end if
 		if fname is not "" and not validFile then
 			set alertResult to display alert "Not markdown" as warning message "The file doesn't appear to be in markdown format. Proceed anyway?" buttons {"Yes", "No"} default button 2 giving up after 30
 			if button returned of alertResult = "Yes" then
 				set validFile to true
 			end if
 		end if
-		
 		if validFile then
-			-- Run the pandoc command using the path we found. Restore original file name in case of slashes.		
+			-- Run the pandoc command using the path we found. Restore original file name in case of slashes.
 			set outputfn to origfname
 			-- Strip the extension when it exists
 			if hasext then
@@ -160,7 +180,10 @@ on run
 			--    Check for ridiculously long filename
 			if length of outputfn > 251 then set outputfn to characters 1 thru 251 of outputfn as string
 			set {outputExt, pandocUserSwitches} to my get_output()
-			if outputExt is "" then error number -128
+			if outputExt is "" then
+				display alert "no output extension"
+				error number -128
+			end if
 			set outputfn to outputfn & "." & outputExt
 			if first character of fpath is not "'" then set fpath to quoted form of fpath
 			set fpath to quoted form of ((do shell script "dirname  " & fpath) & "/")
@@ -317,6 +340,13 @@ on get_output()
 					set filterCount to filterCount + 1
 				end if
 			end repeat
+			-- Have to do pandoc-crossref separately because it's a python filter & in a different directory
+			set filterchoice to (display dialog "Do you want to run the filter pandoc-crossref?" buttons {"Cancel", "No", "Yes"} default button defAnswer)
+			if button returned of filterchoice = "Yes" then
+				set filterText to filterText & " --filter pandoc-crossref "
+				set filterCount to filterCount + 1
+			end if
+			
 			if output_format_list is "beamer" then
 				set noteReply to (display dialog "Do you want to display notes on the second screen?" buttons {"Cancel", "No", "Yes"} default button 2)
 				if button returned of noteReply = "Yes" then
@@ -430,6 +460,6 @@ end get_output
 
 -- Subroutine to trim spaces from filename provided by Obsidian
 on trim(oldtext)
-	set newtext to (do shell script "echo " & oldtext & " | xargs")
-	return newtext
+	set newtext to (do shell script "echo " & quoted form of oldtext & " | xargs")
+	return (newtext as string)
 end trim
