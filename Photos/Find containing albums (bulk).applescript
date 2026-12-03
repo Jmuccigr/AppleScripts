@@ -45,7 +45,11 @@ tell application "Photos"
 			if albumList ­ {} then
 				set tid to AppleScript's text item delimiters
 				set AppleScript's text item delimiters to return
-				display alert "Results" message ("This photo belongs to these albums:" & return & return & albumList & return & return & timer as string)
+				if albumList as string is "" then
+					display alert "No Results" message ("This photo belongs to NO albums." & return & return & timer as string)
+				else
+					display alert "Results" message ("This photo belongs to these albums:" & return & return & albumList & return & return & timer as string)
+				end if
 				set AppleScript's text item delimiters to tid
 			else
 				display alert "Sorry" message "This photo belongs to no albums." & return & return & timer
