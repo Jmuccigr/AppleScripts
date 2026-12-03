@@ -1,6 +1,11 @@
 -- A short script to show the first of the selected photos in the Finder
 -- This function doesn't exist for all photos apparently.
 
+tell application "Finder"
+	set myHome to POSIX path of (path to home folder)
+end tell
+set pyPath to myHome & ".osxphoto/bin/"
+
 tell application "Photos"
 	set i to {}
 	set i to the selection
@@ -9,15 +14,12 @@ tell application "Photos"
 		error number -128
 	end if
 	set j to item 1 of i
-	tell application "Finder"
-		set myHome to POSIX path of (path to home folder)
-	end tell
-	set lib to (do shell script myHome & ".local/bin/osxphotos list | grep \\# | head -n 1 | perl -pe 's/.*?(\\/.*)/\\1/'")
+	set lib to (do shell script pyPath & "osxphotos list | grep '*' | head -n 1 | perl -pe 's/.*?(\\/.*)/\\1/'")
 	if lib = "" then
 		display alert "Software missing" message "osxphotos does not appear to be installed."
 		error -128
 	end if
-	
+
 	try
 		set photoID to the id of j
 	on error
