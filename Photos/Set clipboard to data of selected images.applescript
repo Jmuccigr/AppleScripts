@@ -1,7 +1,8 @@
--- A short script to grab the filenames of the selected photos.
+-- A short script to grab the filenames and sizes of the selected photos.
 -- This function doesn't exist for all photos apparently.
 
 tell application "Photos"
+	set ct to 0
 	set i to {}
 	set nameList to {}
 	set i to the selection
@@ -12,7 +13,8 @@ tell application "Photos"
 	else
 		try
 			repeat with j in i
-				set n to ((filename of j) as string) & "-" & (size of j) as string
+				set d to (date of j)
+				set n to ((filename of j) as string) & tab & (size of j) & tab & (month of d & space & day of d & ", " & year of d) as string
 				set the end of nameList to n
 			end repeat
 		on error
